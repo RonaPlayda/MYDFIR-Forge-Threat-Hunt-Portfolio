@@ -1,30 +1,125 @@
-# Possible logon breach | RDP and Active Directory discovery
+# Possible logon breach on MTS-DC
 
-**Rona Playda · MYDFIR Forge lab · Incident 1305**  
-Microsoft Defender XDR · Microsoft Sentinel · KQL · Tier 1 triage
+**Incident 1305 · Rona Playda · MYDFIR Forge lab · Tier 1 SOC**
 
-**Decision — High severity. Escalate for urgent review and keep the case open.** Within 30 seconds of a successful administrator RDP logon, PowerShell launched queries for Domain Admins membership and domain trusts. Later commands suggested password reset attempts involving six accounts, including `krbtgt`. I could verify command execution. The available audit logs could not establish whether any password changed.
+[Open the full five-page PDF report](./Incident_1305_MYDFIR_MITRE.pdf) · [View all six screenshots](#supporting-evidence) · [KQL appendix](#kql-appendix)
 
-## What justified escalation?
+**HIGH SEVERITY     /     OPEN     /     SUSPECTED ACCOUNT COMPROMISE**
 
-I used a 30-minute triage target to prioritize the questions that would change my decision. The most useful question was whether I could tie the discovery commands to the remote logon. The source IP's reputation alone couldn't answer that.
+## Findings
 
-| October 20, 2026 | Evidence | Assessment |
-|---|---|---|
-| 04:10–04:45 | 48 failed NTLM logons across five usernames from one external IP | Possible credential guessing. None targeted the administrator username. |
-| 15:31:54 | First successful administrator network logon from that IP | The gap of nearly 11 hours and the different usernames leave the credential source unknown. |
-| 15:36:44 | Three successful RemoteInteractive records with two logon IDs | RDP authentication confirmed. The events do not establish three separate connections. |
-| 15:36:59 | Server Manager launched from context A into elevated context B | This connected the two logon IDs. Normal server startup could explain the elevation. |
-| 15:37:14 | PowerShell in context A launched `net group "domain admins" /domain` and `nltest /domain_trusts` | The same logon ID tied both discovery commands to remote access. This was my escalation point. |
-| 23:32–23:40 | Seven apparent password reset commands across both contexts | Six distinct account names appeared. One was targeted in both limited and elevated contexts. |
+| Field | Observed evidence |
+| --- | --- |
+| Time | October 20, 2026. First failure at 4:10:44 AM. Last suspected reset command at 11:40:03 PM. Defender export time zone unverified. |
+| Host and account | mts-dc.mts.local   •   mts\administrator   •   SID ending in 2101 |
+| Source IP | 93.123.109[.]204   •   AbuseIPDB showed 100% abuse confidence and 1,436 reports at lookup. Historical reputation is unknown. |
+| Workstation | D03S10 appeared on one network logon at 3:36:37 PM. |
+| Authentication | 48 failures, 8 successes and 1 attempted logon. The three successful RemoteInteractive records contain IDs 8700556 and 8700294. |
+| Process evidence | PowerShell launched net.exe and nltest.exe. Later, cmd.exe launched net user commands with masked arguments targeting six account names. |
 
-Times follow the Defender export. Its time zone was unverified. A and B replace the two logon IDs. The later command records lacked a remote IP, so I could not establish that one person controlled the session throughout the evening.
+## Investigation Summary
 
-## How I checked the evidence
+Defender flagged possible brute force against a critical asset. Between 4:10 and 4:45 AM, the source IP generated 48 NTLM failures against temp, mts, test, admin and user. None targeted administrator. Almost 11 hours later, administrator authenticated from the same IP at 3:31:54 PM. The evidence does not establish how the credentials were obtained.
 
-I counted **57 authentication events** from the source on the affected server. Of those, 48 failed, eight succeeded and one recorded an attempt. Five successes were network logons and three were remote interactive. I used the remote interactive records to identify the logon IDs, then checked the process and parent logon IDs on the same device.
+At 3:36:44 PM, Defender recorded successful RDP authentication using Negotiate. At 3:36:59 PM, ServerManagerLauncher.exe under 8700556 started elevated ServerManager.exe under 8700294. This connects the two logon contexts. Server Manager startup alone does not establish privilege escalation.
 
-### Reusable KQL for the session check
+At 3:37:14 PM, PowerShell under 8700556 launched net group "domain admins" /domain and nltest /domain_trusts. The commands queried privileged group membership and domain trusts. Their output was unavailable.
+
+From 11:32 to 11:40 PM, seven commands suggested password reset attempts. The limited token under 8700556 targeted krbtgt and Zach.Balrog. Elevated commands under 8700294 targeted Raymond.Park, Zach.Balrog, Athena.Pierce, Cody.Lee and MTS-Administrator. The matching IDs support correlation, but the later records do not identify the remote operator.
+
+## MITRE ATT&CK mapping
+
+The strongest evidence is the sequence of discovery commands under logon ID 8700556, 30 seconds after RDP authentication. The records confirm command execution. They do not establish who controlled the account or what the commands returned.
+
+### Observed execution and discovery
+
+| Tactic and technique | Evidence from October 20 |
+| --- | --- |
+| Execution • T1059.001 · PowerShell | PowerShell started at 3:37:04 PM and launched net.exe and nltest.exe ten seconds later. |
+| Execution • T1059.003 · Windows Command Shell | At 11:29:47 PM, cmd.exe started under 8700556. It later launched net user commands. |
+| Discovery • T1069.002 · Domain Groups | net group "domain admins" /domain queried membership of the Domain Admins group. |
+| Discovery • T1482 · Domain Trust Discovery | nltest.exe /domain_trusts queried trust relationships between domains. |
+| Discovery • T1087 · Account Discovery | net user requested an account list. A later query specifically targeted krbtgt. |
+
+### Techniques requiring validation
+
+| Possible tactic and technique | Evidence and limitations |
+| --- | --- |
+| Credential Access • T1110 · Brute Force | 48 failures targeted five usernames. None targeted administrator. A successful password guess remains unproven. |
+| Initial Access • T1078 · Valid Accounts | The administrator account authenticated from a high-risk IP. Verify whether the account owner authorized the access. |
+| Lateral Movement • T1021.001 · Remote Desktop Protocol | RemoteInteractive logons confirm RDP access. No evidence establishes movement from another compromised internal host. |
+| Persistence or Privilege Escalation • T1098 · Account Manipulation | Seven commands suggest password reset attempts against six accounts. Reset outcomes and intent remain unknown. Elevated tokens alone do not establish privilege escalation. |
+
+Reference    /    MITRE ATT&CK Enterprise Matrix     •     https://attack.mitre.org/matrices/enterprise/
+
+## Who, What, When, Where, Why, How
+
+| Question | Evidence and assessment |
+| --- | --- |
+| Who | The account was mts\administrator (SID ending in 2101). The person using it and actual group memberships remain unknown. |
+| What | Defender flagged possible brute force. Remote access and discovery commands are confirmed. The credential source is unknown. |
+| When | October 20, 2026, as displayed in Defender. The export does not identify the time zone. Whether activity continued beyond the export is unknown. |
+| Where | The source IP reached a critical asset, mts-dc.mts.local. D03S10 appeared on one network logon. Confirm the server role and client identity. |
+| Why | The activity could help someone identify and take control of privileged accounts. Intent remains unverified. |
+| How | RemoteInteractive logons used Negotiate. PowerShell launched net.exe and nltest.exe. Later, cmd.exe launched account commands. |
+
+## Recommendations
+
+1. Escalate for urgent review. Keep Incident 1305 open. Ask Incident Response and the Active Directory team to verify the server role, account permissions and the existing Benign Positive label against approved testing or maintenance records.
+
+2. Contain unauthorized access. Preserve the source logs. Under the response playbook, restrict the source IP, terminate unauthorized RDP sessions and secure affected accounts. Coordinate any domain controller isolation with the service owner.
+
+3. Determine whether any passwords changed. Review Event 4724 audit outcomes and account change history on relevant domain controllers. Prioritize krbtgt and MTS-Administrator. Have the directory team assess recovery needs if a change is confirmed.
+
+4. Check for additional impact. Search other hosts for the source IP and account SID. Review privileged group changes and new accounts. Restrict remote administration to approved access paths with MFA.
+
+5. Restore audit visibility. Verify collection and retention for MTS-DC. Confirm containment, document the reset outcomes and assign unresolved actions before closure.
+
+The available evidence does not confirm authorization, password changes, lateral movement or ongoing access. No response action has been verified.
+
+30-MINUTE TRIAGE TARGET    /    Actual elapsed time and SLA compliance were not verified.
+
+## Supporting evidence
+
+### 1. IP reputation
+
+AbuseIPDB reported 100% abuse confidence for 93.123.109[.]204 at lookup. Reputation alone cannot establish who used the address.
+
+![IP reputation](./evidence-1.png)
+
+### 2. Authentication records
+
+The administrator records show network and remote interactive activity from the same source. D03S10 appears on one network event.
+
+![Authentication records](./evidence-2.png)
+
+### 3. Remote interactive logon IDs
+
+The three successful RemoteInteractive records at 3:36:44 PM contain two distinct logon IDs, 8700294 and 8700556. The record count does not establish three RDP connections.
+
+![Remote interactive logon IDs](./evidence-3.png)
+
+### 4. Domain trust discovery
+
+PowerShell launched nltest.exe /domain_trusts under logon ID 8700556, 30 seconds after the RDP logon. The command output is unavailable.
+
+![Domain trust discovery](./evidence-4.png)
+
+### 5. Account commands and token levels
+
+The command lines show masked arguments for krbtgt and five other accounts. The later commands ran with high integrity under 8700294. The net1.exe child rows do not count as separate reset attempts.
+
+![Account commands and token levels](./evidence-5.png)
+
+### 6. Security audit coverage
+
+Sentinel returned seven SecurityEvent records from MTS-ContractorPC1 only. The search yielded no MTS-DC audit records to establish whether the resets succeeded.
+
+![Security audit coverage](./evidence-6.png)
+
+Sources    /    Defender exports 5–7 and screenshots from the original Tier 1 investigation report
+
+## KQL appendix
 
 This sanitized version combines the two Defender searches. Replace the example values and set the portal time range to include the event. Verify UTC conversion and keep the correlation within one device boot.
 
@@ -52,25 +147,4 @@ DeviceProcessEvents
 
 This query matches the child process's logon ID. I also checked the parent ID separately to identify launches across contexts. A match on the parent alone does not place the child in that same session.
 
-### What prevented impact confirmation?
 
-I broadened the Sentinel search to all hosts for October 20–21 UTC. Only seven SecurityEvent records appeared, all from a different workstation. The affected server had no records in that result. The missing audit coverage left password reset outcomes unresolved.
-
-## MITRE ATT&CK
-
-| Evidence | Technique | Confidence |
-|---|---|---|
-| Repeated failures | [T1110 · Brute Force](https://attack.mitre.org/techniques/T1110/) | Suspected |
-| PowerShell and command shell | [T1059.001](https://attack.mitre.org/techniques/T1059/001/) and [T1059.003](https://attack.mitre.org/techniques/T1059/003/) | Execution observed |
-| Group and trust queries | [T1069.002 · Domain Groups](https://attack.mitre.org/techniques/T1069/002/) and [T1482 · Domain Trust Discovery](https://attack.mitre.org/techniques/T1482/) | Commands observed |
-| Account listing | [T1087 · Account Discovery](https://attack.mitre.org/techniques/T1087/) | Command observed |
-| Possible reset attempts | [T1098 · Account Manipulation](https://attack.mitre.org/techniques/T1098/) | Intent and outcome unverified |
-
-## Tier 2 handoff
-
-1. Verify the existing benign classification against approved testing and maintenance records. Confirm the server role and access authorization.
-2. Preserve logs and coordinate termination of unauthorized sessions and credential protection under the response playbook.
-3. Review Event 4724 outcomes and directory change history on relevant domain controllers. Prioritize the domain’s Kerberos service account and check privileged group changes.
-4. Investigate the audit coverage gap and search other hosts for the same source and account.
-
-**Scope:** This is a sanitized training case. The 30-minute target was a practice goal. No response action or SLA completion time was verified. Raw logs, screenshots and identifying account details are excluded.
