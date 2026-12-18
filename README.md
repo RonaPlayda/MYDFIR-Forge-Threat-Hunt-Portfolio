@@ -4,6 +4,12 @@ A personal collection of threat hunts, detections, and MITRE ATT&CK–mapped inv
 
 This repo doubles as a portfolio to showcase your growth as a SOC analyst — demonstrating how you hunt, investigate, and document findings.
 
+## Featured investigation
+
+[Incident 1305 · RDP and Active Directory discovery](./investigations/1305-possible-logon-breach/README.md)
+
+I correlated remote logons with PowerShell activity and documented why missing audit logs left password reset outcomes unresolved.
+
 📂 Repository Structure
 
 /detection-queries/ → Reusable KQL/SPL queries and detection logic
