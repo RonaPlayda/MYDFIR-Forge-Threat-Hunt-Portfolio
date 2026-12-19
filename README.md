@@ -4,7 +4,11 @@ A personal collection of threat hunts, detections, and MITRE ATT&CK–mapped inv
 
 This repo doubles as a portfolio to showcase your growth as a SOC analyst — demonstrating how you hunt, investigate, and document findings.
 
-## Featured investigation
+## Featured investigations
+
+[Incident 1354 · Remote service registration on a domain controller](./investigations/1354-remote-service-registration/README.md)
+
+I used Defender XDR evidence to identify when to escalate, assess containment and separate service registration from confirmed execution.
 
 [Incident 1305 · RDP and Active Directory discovery](./investigations/1305-possible-logon-breach/README.md)
 
