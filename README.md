@@ -6,6 +6,10 @@ This repo doubles as a portfolio to showcase your growth as a SOC analyst — de
 
 ## Featured investigations
 
+[Incident 1293 · Remote access and elevated script execution](./investigations/1293-remote-access-and-elevated-script-execution/README.md)
+
+I correlated remote authentication with script creation and confirmed elevated execution within 15 seconds of the second remote logon, while distinguishing legitimate Edge maintenance from suspicious activity.
+
 [Incident 1354 · Remote service registration on a domain controller](./investigations/1354-remote-service-registration/README.md)
 
 I used Defender XDR evidence to identify when to escalate, assess containment and separate service registration from confirmed execution.
